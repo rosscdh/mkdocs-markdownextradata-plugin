@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 from click.testing import CliRunner
 from mkdocs.__main__ import build_command
+from mkdocs.config.config_options import Plugins
 
 config = yaml.load(open('test/mkdocs.yml', 'rb'), Loader=yaml.Loader)
 
@@ -32,3 +33,23 @@ def test_basic_working():
         assert f"{{#binding.path}}" in contents, f"Jinja2 comment syntax wasn't reconfigured via jinja_options as expected"
         assert isinstance(test_json_string, str), "test_json_string is not a str it should be"
         assert '{"name": "Bob"}' == test_json_string, f"Json string is not correct"
+
+
+@pytest.mark.parametrize("config_file", ["mkdocs.yml", "project/mkdocs.yml"])
+def test_custom_data_paths(tmp_path, monkeypatch, config_file):
+    monkeypatch.chdir(tmp_path)
+    data_dir = Path(config_file).parent / "docs" / "source_data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "product.json").write_text('{"name": "demo"}')
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "site.yml").write_text("lang: en")
+
+    plugins = Plugins().validate([
+        {"markdownextradata": {"data": f"docs/source_data,{shared}"}}
+    ])
+    config = {"config_file_path": config_file, "extra": {}}
+    plugins["markdownextradata"].on_pre_build(config)
+
+    assert config["extra"]["product"] == {"name": "demo"}
+    assert config["extra"]["site"] == {"lang": "en"}
